@@ -47,6 +47,13 @@ AI/**/build/
 AI/**/*.bin
 AI/**/*.elf
 
+# ---------------------------------------------------------------------------
+# PPT
+# ---------------------------------------------------------------------------
+/.codex
+/.codex-ppt-build
+/PowerPoint
+
 # ⚠️ NE PAS ignorer AI/MagicWandAI/model_data.h ni model_info.h :
 #    ils sont générés par ml_project/export_esp32.py mais le sketch
 #    ne compile pas sans eux.
