@@ -2,7 +2,7 @@
 name = "data-acquisition"
 version = "0.1.0"
 description = "Acquisition des données du MPU6050 en CSV"
-readme = "README.md"
+readme = "../README.md"
 authors = [
     { name = "Jolannn", email = "y.narkice@gmail.com" }
 ]

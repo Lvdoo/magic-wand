@@ -31,7 +31,7 @@ class Classe(StrEnum):
 
     CERCLE = "cercle"
     ECLAIR = "eclair"
-    FENTE = "fente"
+    TRIANGLE = "triangle"
     HUIT = "huit"
     EXPE = "expe"
     BRUIT = "bruit"
@@ -55,6 +55,31 @@ def _next_number(directory: Path, personne: str, classe: Classe) -> int:
             if suffix.isdigit():
                 highest = max(highest, int(suffix))
     return highest + 1
+
+
+def count_recordings(directory: Path, personne: str, classe: Classe) -> int:
+    """Nombre d'enregistrements déjà faits pour une personne et une classe."""
+    prefix = f"{_slug(personne)}_{classe.value}_"
+    directory = Path(directory)
+    if not directory.is_dir():
+        return 0
+    return sum(
+        1
+        for path in directory.glob(f"{prefix}*.csv")
+        if path.stem[len(prefix) :].isdigit()
+    )
+
+
+def count_class_recordings(directory: Path, classe: Classe) -> int:
+    """Nombre total d'enregistrements d'une classe, toutes personnes confondues."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return 0
+    return sum(
+        1
+        for path in directory.glob(f"*_{classe.value}_*.csv")
+        if path.stem.rsplit("_", 1)[-1].isdigit()
+    )
 
 
 class CsvRecorder:

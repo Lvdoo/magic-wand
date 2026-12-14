@@ -11,12 +11,19 @@ from tkinter import ttk
 
 from .mpu import MpuReader, MpuSample, available_ports
 from .plot import RealtimePlot
-from .recording import DURATION_S, Classe, CsvRecorder
+from .recording import (
+    DURATION_S,
+    Classe,
+    CsvRecorder,
+    count_class_recordings,
+    count_recordings,
+)
 
 DATA_DIR = Path("data")
 BAUDRATES = ("9600", "38400", "57600", "115200", "230400")
 MAX_FREQ_HZ = 200
 RECORDING_TIMEOUT_S = 10.0
+AUTO_RECORDING_DELAY_MS = 800
 PLOT_POINTS = 300
 
 
@@ -29,6 +36,8 @@ class AcquisitionApp:
         self._lock = threading.Lock()
         self._reader: MpuReader | None = None
         self._recorder: CsvRecorder | None = None
+        self._auto_job: str | None = None
+        self._auto_deadline: float | None = None
         self._latest: MpuSample | None = None
         self._session_samples = 0
         self._error: str | None = None
@@ -216,7 +225,42 @@ class AcquisitionApp:
         self.record_info_var = tk.StringVar(value="")
         ttk.Label(
             rec, textvariable=self.record_info_var, style="Status.TLabel"
-        ).grid(row=1, column=2, columnspan=5, sticky="w", padx=(12, 0), pady=(12, 0))
+        ).grid(row=1, column=2, columnspan=2, sticky="w", padx=(12, 0), pady=(12, 0))
+
+        # Indicateur de progression de l'enregistrement en cours (2 s).
+        self.record_progress = ttk.Progressbar(
+            rec, mode="determinate", length=190
+        )
+        self.record_progress.grid(
+            row=1, column=4, columnspan=2, sticky="ew", padx=(12, 0), pady=(12, 0)
+        )
+        self.record_progress.grid_remove()
+
+        self.auto_var = tk.BooleanVar(value=False)
+        self.auto_check = ttk.Checkbutton(
+            rec,
+            text="Auto (enchaîner les enregistrements)",
+            variable=self.auto_var,
+            state="disabled",
+            command=self._on_auto_toggle,
+        )
+        self.auto_check.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
+        self.count_var = tk.StringVar(value="")
+        ttk.Label(
+            rec, textvariable=self.count_var, style="Status.TLabel"
+        ).grid(row=2, column=2, columnspan=4, sticky="w", padx=(12, 0), pady=(8, 0))
+
+        self.reset_count_btn = ttk.Button(
+            rec,
+            text="Réinitialiser le compte",
+            command=self._reset_count,
+        )
+        self.reset_count_btn.grid(row=2, column=6, sticky="w", padx=(6, 0), pady=(8, 0))
+
+        self.prenom_var.trace_add("write", lambda *_: self._refresh_count())
+        self.classe_var.trace_add("write", lambda *_: self._refresh_count())
+        self._refresh_count()
 
         self.status_var = tk.StringVar(value="Les fichiers CSV sont écrits dans le dossier data/.")
         self.status_label = ttk.Label(
@@ -232,6 +276,32 @@ class AcquisitionApp:
         """Affiche un message dans la barre de statut, sans boîte de dialogue."""
         self.status_var.set(message)
         self.status_label.configure(style="Error.TLabel" if error else "Status.TLabel")
+
+    def _refresh_count(self) -> None:
+        """Met à jour le compteur d'enregistrements déjà réalisés."""
+        personne = self.prenom_var.get().strip()
+        try:
+            classe = Classe(self.classe_var.get())
+        except ValueError:
+            self.count_var.set("")
+            return
+
+        classe_total = count_class_recordings(DATA_DIR, classe)
+        if personne:
+            done = count_recordings(DATA_DIR, personne, classe)
+            self.count_var.set(
+                f"Déjà enregistré : {done} pour {personne}/{classe.value} "
+                f"· {classe_total} au total pour la classe {classe.value}"
+            )
+        else:
+            self.count_var.set(
+                f"Déjà enregistré : {classe_total} au total pour la classe "
+                f"{classe.value}"
+            )
+
+    def _reset_count(self) -> None:
+        """Remet à zéro l'affichage du compteur d'enregistrements."""
+        self.count_var.set("")
 
     def _switch_view(self) -> None:
         if self.view_var.get() == "values":
@@ -315,6 +385,7 @@ class AcquisitionApp:
         self.baud_combo.configure(state="disabled")
         self.refresh_btn.configure(state="disabled")
         self.record_btn.configure(state="normal")
+        self.auto_check.configure(state="normal")
         self._set_status(f"Connecté à {port} — en attente de données…")
 
     def _disconnect(self) -> None:
@@ -329,9 +400,12 @@ class AcquisitionApp:
         self.baud_combo.configure(state="readonly")
         self.refresh_btn.configure(state="normal")
         self.record_btn.configure(state="disabled")
+        self.auto_var.set(False)
+        self.auto_check.configure(state="disabled")
         self._reset_values()
         self._clear_plots()
         self.record_info_var.set("")
+        self._refresh_count()
         self._set_status("Déconnecté.")
 
     # ---------------------------------------------------- Thread de lecture
@@ -391,11 +465,15 @@ class AcquisitionApp:
             self.value_vars["rate"].set(f"{self._rate:.0f}")
 
         if recorder is not None:
+            self.record_progress.configure(value=recorder.sample_count)
+            elapsed = min(recorder.elapsed_s, recorder.duration_s)
             self.record_info_var.set(
-                f"{recorder.sample_count} / {recorder.target_samples} échantillons"
+                f"● REC — {recorder.sample_count} / {recorder.target_samples} "
+                f"échantillons · {elapsed:.1f} / {recorder.duration_s:g} s"
             )
             if recorder.is_complete:
                 self._stop_recording(completed=True)
+                self._schedule_auto_recording()
             elif recorder.elapsed_s > RECORDING_TIMEOUT_S:
                 self._stop_recording()
                 self._set_status(
@@ -404,12 +482,52 @@ class AcquisitionApp:
                     "Vérifie la connexion et la fréquence.",
                     error=True,
                 )
+        elif self._auto_deadline is not None:
+            remaining = max(0.0, self._auto_deadline - now)
+            self.record_info_var.set(
+                f"Auto : prochain enregistrement dans {remaining:.1f} s…"
+            )
 
         if error is not None:
             self._disconnect()
             self._set_status(f"Connexion perdue : {error}", error=True)
 
     # ------------------------------------------------------- Enregistrement
+    def _cancel_auto_start(self) -> None:
+        """Annule un démarrage automatique programmé, s'il existe."""
+        self._auto_deadline = None
+        if self._auto_job is not None:
+            self.root.after_cancel(self._auto_job)
+            self._auto_job = None
+
+    def _schedule_auto_recording(self) -> None:
+        """Programme l'enregistrement suivant quand le mode auto est actif."""
+        if not self.auto_var.get() or self._reader is None:
+            return
+        self._auto_deadline = time.monotonic() + AUTO_RECORDING_DELAY_MS / 1000.0
+        self.record_info_var.set(
+            f"Auto : prochain enregistrement dans {AUTO_RECORDING_DELAY_MS / 1000:.1f} s…"
+        )
+        self._auto_job = self.root.after(AUTO_RECORDING_DELAY_MS, self._auto_start)
+
+    def _auto_start(self) -> None:
+        self._auto_job = None
+        self._auto_deadline = None
+        if self._reader is None or self._recorder is not None:
+            self.record_info_var.set("")
+            return
+        if not self.auto_var.get():
+            self.record_info_var.set("")
+            return
+        self._start_recording()
+
+    def _on_auto_toggle(self) -> None:
+        """Coupe le compte à rebours quand le mode auto est décoché."""
+        if not self.auto_var.get():
+            self._cancel_auto_start()
+            if self._recorder is None:
+                self.record_info_var.set("")
+
     def toggle_recording(self) -> None:
         if self._recorder is not None:
             self._stop_recording()
@@ -417,6 +535,7 @@ class AcquisitionApp:
             self._start_recording()
 
     def _start_recording(self) -> None:
+        self._cancel_auto_start()
         if self._reader is None:
             self._set_status("Connecte la carte avant d'enregistrer.", error=True)
             return
@@ -468,14 +587,25 @@ class AcquisitionApp:
         self.prenom_entry.configure(state="disabled")
         self.classe_combo.configure(state="disabled")
         self.freq_combo.configure(state="disabled")
-        self.record_info_var.set(f"0 / {recorder.target_samples} échantillons")
+        self.record_progress.configure(
+            maximum=recorder.target_samples, value=0
+        )
+        self.record_progress.grid()
+        self.record_info_var.set(
+            f"● REC — 0 / {recorder.target_samples} échantillons · "
+            f"0.0 / {recorder.duration_s:g} s"
+        )
         self._set_status(f"Enregistrement → {path}")
 
     def _stop_recording(self, completed: bool = False) -> None:
+        self._cancel_auto_start()
         with self._lock:
             recorder, self._recorder = self._recorder, None
         if recorder is None:
             return
+        if not completed:
+            # Un arrêt manuel (ou un échec) coupe aussi le mode automatique.
+            self.auto_var.set(False)
 
         try:
             path = recorder.stop()
@@ -488,6 +618,7 @@ class AcquisitionApp:
         self.prenom_entry.configure(state="normal")
         self.classe_combo.configure(state="readonly")
         self.freq_combo.configure(state="normal")
+        self.record_progress.grid_remove()
         self.record_info_var.set(
             f"{recorder.sample_count} / {recorder.target_samples} échantillons"
         )
@@ -502,6 +633,7 @@ class AcquisitionApp:
                 self._set_status(
                     f"Enregistré : {recorder.sample_count} échantillons → {path}"
                 )
+        self._refresh_count()
 
     # -------------------------------------------------------------- Fermeture
     def on_close(self) -> None:

@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ---------------------------------------------------------------------------
+# Logs et sorties temporaires
+# ---------------------------------------------------------------------------
+*.log
+output.log
+*.tmp
+
+# ---------------------------------------------------------------------------
+# Système d'exploitation
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# IDE / éditeurs
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ---------------------------------------------------------------------------
+# Arduino
+# ---------------------------------------------------------------------------
+# Sorties de compilation locales
+AI/**/build/
+AI/**/*.bin
+AI/**/*.elf
+
+# ⚠️ NE PAS ignorer AI/MagicWandAI/model_data.h ni model_info.h :
+#    ils sont générés par ml_project/export_esp32.py mais le sketch
+#    ne compile pas sans eux.
+
+# Note : ml_project/SavedModels/ et ml_project/Results/ sont ignorés par
+# ml_project/.gitignore (plus proche du projet concerné).
