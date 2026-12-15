@@ -11,8 +11,8 @@
 #define MODEL_NORM_WINDOW 200
 
 // Quantification de l'entrée : q = round(x / scale) + zero_point
-#define MODEL_INPUT_SCALE 3.7670876831e-02f
-#define MODEL_INPUT_ZERO_POINT -8
+#define MODEL_INPUT_SCALE 7.3744922876e-02f
+#define MODEL_INPUT_ZERO_POINT -39
 // Quantification de la sortie : x = (q - zero_point) * scale
 #define MODEL_OUTPUT_SCALE 3.9062500000e-03f
 #define MODEL_OUTPUT_ZERO_POINT -128

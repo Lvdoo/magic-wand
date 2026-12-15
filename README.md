@@ -12,19 +12,44 @@ This project develops machine learning and deep learning models for gesture reco
 
 ## Dataset
 
-The dataset consists of 622 CSV recordings from one person (ludovic), containing 6 gesture classes:
+The canonical dataset contains **3,886 CSV recordings** from several people, all
+converted to the same format: 200 timesteps at 100 Hz, 6 features
+`ax_z, ay_z, az_z, gx_z, gy_z, gz_z` (z-score per recording). Raw sources are
+clipped to the live sensor ranges (±2 g / ±250 °/s) and the initial gravity is
+aligned on +Z when the source orientation differs; `jolann` was already
+canonical and is used as-is.
 
-| Class | Files | Samples |
-|-------|-------|---------|
-| bruit | 105 | 21,000 |
-| cercle | 108 | 21,600 |
-| eclair | 102 | 20,400 |
-| expe | 102 | 20,400 |
-| huit | 102 | 20,400 |
-| triangle | 103 | 20,600 |
-| **Total** | **622** | **124,400** |
+| Source | Real recordings | Classes | Conversion |
+|--------|-----------------|---------|------------|
+| ludovic | 622 | 6 | original recordings (z-score per file) |
+| jolann | 600 | 6 | already canonical |
+| charlotte | 623 | 6 | raw 100 Hz, Y-up → Z-up rotation |
+| paco | 713 | 6 | 100 Hz raw (300 Hz variants ignored) |
+| aude | 500 | 5 | 300 Hz → 100 Hz, ±4 g / ±500 °/s clipped |
+| romain | 313 / 1,039 | 6 | real only; 726 synthetic excluded |
+| oscar | 185 / 1,200 | 6 | real only; 1,015 synthetic excluded; gravity aligned |
+| mahel | 250 / 1,000 | 5 | real only; 750 synthetic excluded; gravity aligned |
+| valentin | 80 / 400 | 4 | real only; 320 synthetic excluded |
+| maxime | 0 / 1,000 | 5 | excluded: no real/synthetic metadata |
+| **Total** | **3,886** | **6** | |
 
-Each file contains 200 timesteps with 6 features: `ax_z`, `ay_z`, `az_z`, `gx_z`, `gy_z`, `gz_z` (normalized z-score per recording).
+Class distribution: bruit 601, cercle 714, eclair 617, expe 699, huit 643,
+triangle 612.
+
+The external folders are kept untouched under `data_acquisition/data/`. The
+converted files are written next to them at the root of the same folder, so the
+existing loader (which reads `*.csv` at the root) uses them directly. The
+conversion is reproducible:
+
+```bash
+python ml_project/import_external_data.py --dry-run   # aperçu
+python ml_project/import_external_data.py             # écrit les CSV canoniques
+```
+
+Synthetic recordings are excluded from the merged dataset because the current
+split is per file: a synthetic copy could otherwise end up in train while its
+real parent is in test. Maxime is excluded for the same reason (no provenance
+metadata to separate real and synthetic).
 
 ### Gesture Classes
 - **bruit**: Background/noise gesture
@@ -52,6 +77,7 @@ MagicWand/
 │   ├── __main__.py   # Entry point
 │   ├── data_loading.py   # Dataset loading & session-aware splitting
 │   ├── preprocessing.py  # Data normalization & encoding
+│   ├── import_external_data.py  # Conversion des jeux externes au format canonique
 │   ├── models/       # Model architectures
 │   │   ├── __init__.py
 │   │   ├── random_forest.py   # sklearn Random Forest
@@ -222,6 +248,12 @@ for key, path in export_info.items():
 | **CNN+LSTM** | **99.10%** | **99%** | **99%** | **99%** | ~52,000 | ~18min |
 
 **Best model**: 1D CNN (99.50% accuracy)
+
+> ⚠️ Ces scores datent de l'ancien dataset (622 enregistrements de Ludovic
+> uniquement). Depuis la fusion, le split de test contient des personnes
+> différentes : les scores seront plus bas mais beaucoup plus représentatifs
+> d'une utilisation réelle. Relance `python train_models.py --models cnn1d`
+> pour obtenir les nouveaux chiffres.
 
 ## ESP32-S3 Deployment (inférence embarquée)
 
